@@ -62,6 +62,23 @@ html, body {
   font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em;
   color: var(--dim); margin-top: 3px;
 }
+.track-line {
+  display: flex; align-items: center; gap: 6px; margin-top: 7px;
+  font-family: var(--mono); font-size: 9px; letter-spacing: .07em; color: var(--dim);
+}
+.track-line__dot {
+  flex: none; width: 5px; height: 5px; border-radius: 50%; background: #4a4f5c;
+  transition: background .2s, box-shadow .2s;
+}
+.track-line.ready .track-line__dot { background: var(--lime); box-shadow: 0 0 7px var(--lime); }
+.track-line.fallback .track-line__dot { background: var(--amber); box-shadow: 0 0 7px var(--amber); }
+.track-line__name {
+  color: #cfe3f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.track-line__name em { font-style: normal; color: var(--dim); }
+.track-line__state { flex: none; margin-left: auto; font-size: 8px; letter-spacing: .14em; color: #5d6472; }
+.track-line.ready .track-line__state { color: var(--lime); }
+.track-line.fallback .track-line__state { color: var(--amber); }
 .venue-specs { display: flex; gap: 8px; margin: 10px 0 9px; }
 .spec {
   flex: 1; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.07);
@@ -309,6 +326,14 @@ html, body {
   content: "▸"; position: absolute; left: 0; color: var(--cyan); font-size: 9px; top: 1px;
 }
 .rules b { color: var(--ink); }
+.title__track {
+  margin: -6px 0 16px; font-family: var(--mono); font-size: 9px; letter-spacing: .13em;
+  color: #7d879e;
+}
+.title__track span {
+  display: inline-block; margin-left: 4px; padding: 1px 5px; border-radius: 2px;
+  color: var(--cyan); border: 1px solid rgba(52,229,255,.35); letter-spacing: .18em;
+}
 .danger { color: var(--danger); }
 
 .btn {
@@ -372,6 +397,8 @@ html, body {
   .venue-card { min-width: 0; max-width: 62vw; padding: 9px 10px 10px; }
   .venue-name { font-size: 15px; }
   .venue-sub { font-size: 8px; }
+  .track-line { font-size: 8px; margin-top: 5px; }
+  .track-line__state { font-size: 7px; }
   .venue-quirk { font-size: 10px; }
   .score-card { min-width: 118px; padding: 7px 9px; font-size: 9px; }
   .score-row b { font-size: 10.5px; }

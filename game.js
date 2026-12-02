@@ -23,6 +23,20 @@ const LOCK_BAR = 4.5;               // ここまでに離さないと自動確�
 const JUDGE_BAR = 8.5;              // 判定
 const CROWD_COUNT = 186;
 
+/* ---------------------------------------------------------------- track
+   ライブ音源: Suno「ONE SHOT DROP」(pich4to)。
+   offset は、曲のドロップ（27.5s）がゲーム内のサビ頭 bar 6（6×BAR_DUR≒10.14s）に
+   重なるように選んだ再生開始位置。曲はループ再生する。
+   読み込みに失敗したときだけ、従来のシンセ演奏にフォールバックする。 */
+const TRACK = {
+  url: './audio/one-shot-drop.mp3',
+  title: 'ONE SHOT DROP',
+  artist: 'pich4to',
+  offset: 17.36,
+  dropAt: 27.5,
+  gain: 0.9,
+};
+
 /* ------------------------------------------------------------------ stages */
 const STAGES = [
   {
@@ -700,17 +714,31 @@ const audio = {
   nextT: 0,
   stepDur: 60 / BPM / 4,
   stopped: false,
+  started: false,
   boost: 0,
+  driveAmt: -1,
+
+  /* --- 実音源（Suno track） --- */
+  trackBuf: null,
+  trackReady: false,
+  trackActive: false,
+  trackSrc: null,
+  trackLoading: null,
 
   async unlock() {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') await this.ctx.resume();
       this.ready = true;
+      this.ensureTrack().catch(() => {});
       return;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC();
     this.ctx = ctx;
+    // iPhone/Safari: ユーザージェスチャー直後に resume しておく
+    if (ctx.state === 'suspended') {
+      try { await ctx.resume(); } catch (e) { /* ignore */ }
+    }
 
     this.master = ctx.createGain();
     this.master.gain.value = 0;
@@ -738,6 +766,15 @@ const audio = {
     this.music = ctx.createGain();
     this.music.gain.value = 0;
     this.music.connect(this.master);
+    // 実音源は専用バス → ローパス → マスター（フェーダーで音量・歪み・フィルターが動く）
+    this.trackFilter = ctx.createBiquadFilter();
+    this.trackFilter.type = 'lowpass';
+    this.trackFilter.frequency.value = 1200;
+    this.trackFilter.Q.value = 0.6;
+    this.trackBus = ctx.createGain();
+    this.trackBus.gain.value = TRACK.gain;
+    this.trackFilter.connect(this.trackBus);
+    this.trackBus.connect(this.master);
     this.sfx = ctx.createGain();
     this.sfx.gain.value = 0.85;
     this.sfx.connect(this.master);
@@ -756,16 +793,84 @@ const audio = {
 
     if (ctx.state === 'suspended') await ctx.resume();
     this.ready = true;
+    try {
+      await this.ensureTrack(6000);
+    } catch (err) {
+      // 音源が無くてもシンセで遊べる
+    }
+  },
+
+  /* MP3 を取得してデコード。失敗してもゲームは続行（シンセにフォールバック）。 */
+  ensureTrack(timeoutMs = 6000) {
+    if (this.trackReady) return Promise.resolve(true);
+    if (this.trackLoading) return this.trackLoading;
+    this.trackLoading = (async () => {
+      const bytes = await Promise.race([
+        fetch(TRACK.url, { cache: 'force-cache' }).then((r) => {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.arrayBuffer();
+        }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('track load timeout')), timeoutMs)),
+      ]);
+      const buf = await new Promise((res, rej) => {
+        const p = this.ctx.decodeAudioData(bytes, res, rej);
+        if (p && p.then) p.then(res, rej);
+      });
+      if (!buf || !buf.duration) throw new Error('empty track buffer');
+      this.trackBuf = buf;
+      this.trackReady = true;
+      return true;
+    })();
+    this.trackLoading
+      .then(() => onTrackState(true))
+      .catch((err) => {
+        console.warn('Suno track load failed → synth fallback:', err);
+        this.trackLoading = null;
+        onTrackState(false);
+      });
+    return this.trackLoading;
   },
 
   startSong() {
     this.stopped = false;
+    this.started = false;
     this.t0 = this.ctx.currentTime + 0.15;
     this.step = 0;
     this.nextT = this.t0;
     this.master.gain.cancelScheduledValues(this.ctx.currentTime);
     this.master.gain.setValueAtTime(0.0001, this.ctx.currentTime);
     this.setLevel(0, 0.02);
+
+    // 実音源。用意できていればこちらを鳴らし、シンセは止める。
+    this.stopTrack();
+    if (this.trackReady && this.trackBuf && this.trackFilter) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.trackBuf;
+      src.loop = true;
+      src.loopStart = 0;
+      src.loopEnd = this.trackBuf.duration;
+      src.connect(this.trackFilter);
+      try {
+        src.start(this.t0, TRACK.offset % this.trackBuf.duration);
+        this.trackSrc = src;
+        this.trackActive = true;
+      } catch (err) {
+        console.warn('track start failed → synth fallback:', err);
+        this.trackActive = false;
+      }
+    }
+    this.started = true;
+    onTrackState(this.trackActive ? 'playing' : 'synth');
+  },
+
+  stopTrack() {
+    const src = this.trackSrc;
+    this.trackSrc = null;
+    this.trackActive = false;
+    if (src) {
+      try { src.stop(); } catch (e) { /* already stopped */ }
+      try { src.disconnect(); } catch (e) { /* ignore */ }
+    }
   },
 
   songTime() {
@@ -778,12 +883,27 @@ const audio = {
     const g = 0.012 + Math.pow(v, 1.45) * 0.62;
     const boostMul = 1 + this.boost / 38;
     this.master.gain.setTargetAtTime(Math.min(0.95, g * boostMul), this.ctx.currentTime, tc);
+    // フェーダーを上げるほどフィルターが開き、歪みも深くなる
+    if (this.trackFilter) {
+      const cut = 700 + Math.pow(clamp(v, 0, 1), 0.75) * 18000;
+      this.trackFilter.frequency.setTargetAtTime(cut, this.ctx.currentTime, 0.05);
+    }
+    this.setDrive(clamp(v + this.boost / 60, 0, 1.3));
+  },
+
+  setDrive(level) {
+    if (!this.drive) return;
+    const amount = 0.03 + Math.pow(clamp(level, 0, 1.3), 2.2) * 0.7;
+    if (Math.abs(amount - this.driveAmt) < 0.015) return;
+    this.driveAmt = amount;
+    this.drive.curve = makeCurve(amount);
   },
 
   setBoost(b) { this.boost = b; },
 
   tick() {
     if (!this.ready || this.stopped) return;
+    if (this.trackActive) return;    // 実音源が鳴っている間はシンセを走らせない
     const ctx = this.ctx;
     if (ctx.state !== 'running') return;
     let guard = 0;
@@ -1074,6 +1194,13 @@ const audio = {
     this.master.gain.setValueAtTime(this.master.gain.value, now);
     this.master.gain.exponentialRampToValueAtTime(0.0001, now + sec);
     this.stopped = true;
+    // フェード後に実音源を止める（リトライで再開していれば止めない）
+    const src = this.trackSrc;
+    if (src) {
+      setTimeout(() => {
+        if (this.stopped && this.trackSrc === src) this.stopTrack();
+      }, sec * 1000 + 120);
+    }
   },
 };
 
@@ -1113,7 +1240,20 @@ const el = {
   resultKicker: document.getElementById('result-kicker'),
   flash: document.getElementById('flash'),
   countdown: document.getElementById('countdown'),
+  trackLine: document.getElementById('track-line'),
+  trackState: document.getElementById('track-state'),
 };
+
+/* 曲のロード状態（SUNO TRACK / SYNTH）を HUD に出す */
+const TRACK_LABEL = { loading: 'LOADING', playing: 'SUNO TRACK', synth: 'SYNTH' };
+function onTrackState(state) {
+  if (!el.trackLine) return;
+  const isReady = state === true || state === 'playing';
+  const isFallback = state === false || state === 'synth';
+  el.trackLine.classList.toggle('ready', isReady);
+  el.trackLine.classList.toggle('fallback', isFallback);
+  el.trackState.textContent = isReady ? TRACK_LABEL.playing : isFallback ? TRACK_LABEL.synth : TRACK_LABEL.loading;
+}
 
 /* --- 保存データ --- */
 try {
@@ -1416,6 +1556,7 @@ async function startRound() {
   G.over = false;
   G.low = false;
   G.perf0 = performance.now();
+  audio.started = false;
 
   el.overlay.classList.add('hidden');
   el.titlePanel.classList.add('hidden');
@@ -1436,8 +1577,14 @@ async function startRound() {
     audio.setBoost(0);
     audio.startSong();
     audio.setLevel(0, 0.05);
+    // ゲーム内 bar 0 を曲の再生開始に合わせる（判定とドロップのズレを防ぐ）
+    if (audio.ctx) {
+      G.perf0 = performance.now() + Math.max(0, audio.t0 - audio.ctx.currentTime) * 1000;
+    }
   } catch (err) {
     console.warn('audio init failed:', err);
+    audio.started = true;   // 音が出なくてもゲームは進行させる
+    G.perf0 = performance.now();
   }
   popText('SOUNDCHECK', '#34e5ff');
   drawLed(0, 0.4, 'normal', G.stage.name);
@@ -1459,9 +1606,9 @@ function update(dt) {
   const now = elapsed;
 
   // --- 曲の進行 ---
-  if (G.phase === 'armed' || G.phase === 'locked') {
+  if ((G.phase === 'armed' || G.phase === 'locked') && audio.started) {
     // ゲームのタイムラインは実時間ベース（音声クロックと独立してドリフトしない）
-    const st = (performance.now() - G.perf0) / 1000;
+    const st = Math.max(0, (performance.now() - G.perf0) / 1000);
     G.songTime = st;
     const bar = st / BAR_DUR;
 
@@ -1614,6 +1761,7 @@ setFaderUI(0);
 refreshScoreUI();
 setCrowdMode('idle');
 drawLed(0, 0.45, 'normal', STAGES[0].name);
+onTrackState('loading');
 loop();
 
 /* テスト・デバッグ用フック（プレイには影響しない） */
@@ -1645,4 +1793,14 @@ window.__LF = {
   },
   stageInfo: () => ({ name: G.stage.name, min: G.stage.min, max: G.stage.max, spikes: G.stage.spikes }),
   setStage: (i) => { G.stage = STAGES[i]; setStageUI(); },
+  audioInfo: () => ({
+    ready: audio.ready,
+    trackReady: audio.trackReady,
+    trackActive: audio.trackActive,
+    trackDuration: audio.trackBuf ? +audio.trackBuf.duration.toFixed(3) : null,
+    offset: TRACK.offset,
+    ctxState: audio.ctx ? audio.ctx.state : null,
+    audioTime: audio.ready ? +audio.songTime().toFixed(3) : null,
+    analyserLevel: audio.ready ? +audio.level().toFixed(4) : null,
+  }),
 };
