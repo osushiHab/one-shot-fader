@@ -37,9 +37,15 @@ if gh api "repos/$REPO/pages" >/dev/null 2>&1; then
   echo "pages already configured:"
   gh api "repos/$REPO/pages" --jq '{html_url, status, build_type, source}'
 else
-  gh api -X POST "repos/$REPO/pages" \
-    -f "source[branch]=main" -f "source[path]=/" 2>&1 | head -c 500
+  out=$(gh api -X POST "repos/$REPO/pages" \
+    -f "source[branch]=main" -f "source[path]=/" 2>&1)
+  rc=$?
+  echo "$out" | head -c 500
   echo
+  if [ "$rc" -ne 0 ]; then
+    echo "PAGES_API_FAILED: turn Pages on in the browser instead —"
+    echo "  https://github.com/$REPO/settings/pages -> Source: Deploy from a branch -> main / (root) -> Save"
+  fi
 fi
 
 echo "== 4. poll https://$(echo "$OWNER" | tr '[:upper:]' '[:lower:]').github.io/$NAME/"
