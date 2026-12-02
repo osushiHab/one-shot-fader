@@ -1607,8 +1607,11 @@ function update(dt) {
 
   // --- 曲の進行 ---
   if ((G.phase === 'armed' || G.phase === 'locked') && audio.started) {
-    // ゲームのタイムラインは実時間ベース（音声クロックと独立してドリフトしない）
-    const st = Math.max(0, (performance.now() - G.perf0) / 1000);
+    // 実音源のときは音声クロックに追従（耳に入る音とドロップ・判定を一致させる）。
+    // シンセ／音声なしのときは実時間ベース。
+    const st = audio.trackActive && audio.ctx
+      ? Math.max(0, audio.ctx.currentTime - audio.t0)
+      : Math.max(0, (performance.now() - G.perf0) / 1000);
     G.songTime = st;
     const bar = st / BAR_DUR;
 
