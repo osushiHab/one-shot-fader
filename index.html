@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#07060c" />
+<title>ONE SHOT FADER ── 一発勝負PA</title>
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+<canvas id="stage-canvas"></canvas>
+
+<!-- ===== 常時HUD ===== -->
+<div id="hud" class="hud">
+  <div class="hud-left">
+    <div id="venue-card" class="venue-card">
+      <div class="venue-card__label">TODAY'S STAGE</div>
+      <div id="venue-name" class="venue-name">----------</div>
+      <div id="venue-sub" class="venue-sub">----------</div>
+      <div class="venue-specs">
+        <div class="spec">
+          <span class="spec__k">必要最低</span>
+          <span id="spec-min" class="spec__v">-- dB</span>
+        </div>
+        <div class="spec spec--danger">
+          <span class="spec__k">耳破壊ライン</span>
+          <span id="spec-max" class="spec__v">-- dB</span>
+        </div>
+      </div>
+      <div class="venue-quirk">
+        <span class="quirk__tag">今日のクセ</span>
+        <span id="venue-quirk" class="quirk__text">----------</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="score-card" class="score-card">
+    <div class="score-row"><span>BEST</span><b id="best-score">0</b></div>
+    <div class="score-row"><span>耳破壊人数</span><b id="ears-total" class="danger">0</b></div>
+    <div class="score-row"><span>PA称号</span><b id="pa-title">見習い</b></div>
+  </div>
+</div>
+
+<!-- ===== ミキサー ===== -->
+<div id="mixer" class="mixer">
+  <div class="mixer__head">
+    <span class="mixer__led" id="mixer-led"></span>
+    <span class="mixer__title">MASTER OUT</span>
+  </div>
+
+  <div class="meter">
+    <div id="meter-fill" class="meter__fill"></div>
+    <div id="meter-peak" class="meter__peak"></div>
+    <div id="meter-band" class="meter__band"></div>
+    <div id="meter-danger" class="meter__danger"></div>
+  </div>
+  <div class="meter__scale">
+    <span>70</span><span>85</span><span>100</span><span>115</span><span>125</span>
+  </div>
+
+  <div id="db-readout" class="db-readout"><b id="db-value">0.0</b><span>dB</span></div>
+
+  <div class="fader-area">
+    <div class="fader-scale">
+      <span>+10</span><span>0</span><span>-10</span><span>-20</span><span>-30</span><span>-40</span><span>-50</span>
+    </div>
+    <div id="fader" class="fader" role="slider" aria-label="マスターフェーダー" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="-1">
+      <div class="fader__slot"></div>
+      <div class="fader__ticks"></div>
+      <div id="fader-rail" class="fader__rail">
+        <div id="fader-handle" class="fader__handle">
+          <div class="fader__grip"></div>
+        </div>
+      </div>
+      <div id="fader-lock" class="fader__lock">LOCKED</div>
+    </div>
+  </div>
+
+  <div id="fader-hint" class="fader-hint">ドラッグして一発勝負<br>離した瞬間に確定</div>
+</div>
+
+<!-- ===== 中央メッセージ ===== -->
+<div id="flash" class="flash"></div>
+<div id="countdown" class="countdown"></div>
+
+<!-- ===== タイトル / 結果オーバーレイ ===== -->
+<div id="overlay" class="overlay">
+  <div id="title-panel" class="panel panel--title">
+    <div class="panel__kicker">THREE.JS × WEB AUDIO</div>
+    <h1 class="title">ONE SHOT<br><em>FADER</em></h1>
+    <p class="title__jp">一発勝負PA ── 会場の耳を守りながら、フロアをぶち上げろ。</p>
+    <ul class="rules">
+      <li>フェーダーは<b>1回だけ</b>。指を離した瞬間に確定、もう動かせない。</li>
+      <li>サビ（ドロップ）で曲の音量が<b>跳ね上がる</b>。先に読み切れ。</li>
+      <li><b>必要最低</b>を下回れば客はしらけて失敗。<b>耳破壊ライン</b>を超えれば耳が終わる。</li>
+      <li>ラインに<span class="danger">ギリギリ近い</span>ほど高スコア。</li>
+    </ul>
+    <button id="btn-start" class="btn btn--start">START SOUNDCHECK</button>
+    <p class="hint-small">※ 音が出ます。音量は控えめに。</p>
+  </div>
+
+  <div id="result-panel" class="panel panel--result hidden">
+    <div id="result-kicker" class="panel__kicker">RESULT</div>
+    <h2 id="result-verdict" class="verdict">耳破壊！</h2>
+    <p id="result-sub" class="result-sub"></p>
+    <div class="result-grid">
+      <div class="result-cell"><span>PEAK</span><b id="r-peak">--</b></div>
+      <div class="result-cell"><span>SCORE</span><b id="r-score">--</b></div>
+      <div class="result-cell"><span>耳破壊</span><b id="r-ears" class="danger">--</b></div>
+      <div class="result-cell"><span>PA称号</span><b id="r-title">--</b></div>
+    </div>
+    <div id="result-tip" class="result-tip"></div>
+    <button id="btn-retry" class="btn">NEXT STAGE ▶</button>
+    <p class="hint-small">Space / Enter でもリトライ</p>
+  </div>
+</div>
+
+<script type="module" src="./game.js"></script>
+</body>
+</html>
