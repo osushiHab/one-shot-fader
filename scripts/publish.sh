@@ -10,7 +10,7 @@ NAME="${REPO##*/}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "== 1. repo check: $REPO"
-if ! gh api "repos/$REPO" --jq '.full_name + " (private=" + (.private|tostring) + ", default=" + .default_branch)' 2>/tmp/repo_err; then
+if ! gh api "repos/$REPO" --jq '.full_name + " private=" + (.private|tostring) + " default=" + .default_branch' 2>/tmp/repo_err; then
   echo "REPO_MISSING: $(cat /tmp/repo_err)"
   exit 2
 fi
@@ -31,6 +31,9 @@ if git fetch origin main 2>/dev/null && git rev-parse --verify origin/main >/dev
 fi
 git push -u origin main
 echo "push exit: $?"
+# Pages publishes from the gh-pages branch (Pages was auto-enabled by that branch),
+# so mirror main into it on every deploy.
+git push -f origin HEAD:refs/heads/gh-pages && echo "gh-pages synced"
 
 echo "== 3. enable Pages"
 if gh api "repos/$REPO/pages" >/dev/null 2>&1; then
